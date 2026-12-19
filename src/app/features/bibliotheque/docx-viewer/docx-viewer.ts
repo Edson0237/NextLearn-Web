@@ -13,12 +13,16 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TraductionPipe } from '../../../core/i18n';
+import { ajusterPagesALaLargeur } from './ajustement-echelle';
 
 /**
  * Lecteur DOCX en lecture seule pour NextLearn Web
  *
  * Utilise docx-preview avec chargement différé (dynamic import) pour préserver
  * la taille du bundle initial et n'importer la bibliothèque que lors de la lecture d'un DOCX.
+ *
+ * Les pages gardent la géométrie du document, puis sont ramenées à la largeur
+ * de l'écran comme le fait le lecteur PDF : voir `ajustement-echelle.ts`.
  */
 @Component({
   selector: 'nl-docx-viewer',
@@ -43,6 +47,9 @@ export class DocxViewer implements AfterViewInit, OnDestroy {
   protected readonly messageErreur = signal<string | null>(null);
 
   private observateurPages: IntersectionObserver | null = null;
+  private observateurLargeur: ResizeObserver | null = null;
+  /** Largeur pour laquelle l'échelle a été calculée en dernier. */
+  private largeurAjustee = -1;
   private renduEnCours = false;
   private urlRendue: string | null = null;
   private controleurRequete: AbortController | null = null;
@@ -77,6 +84,11 @@ export class DocxViewer implements AfterViewInit, OnDestroy {
       this.observateurPages.disconnect();
       this.observateurPages = null;
     }
+    if (this.observateurLargeur) {
+      this.observateurLargeur.disconnect();
+      this.observateurLargeur = null;
+    }
+    this.largeurAjustee = -1;
     const container = this.docxContainer()?.nativeElement;
     if (container) {
       container.innerHTML = '';
@@ -140,7 +152,11 @@ export class DocxViewer implements AfterViewInit, OnDestroy {
       this.chargement.set(false);
       this.charge.emit();
 
-      // 4. Décompte des pages et mise en place de l'observateur de défilement
+      // 4. Mise à l'échelle de la largeur disponible, avant de suivre les pages :
+      //    la position de reprise dépend de la hauteur des pages mises à l'échelle.
+      this.configurerEchelle(container);
+
+      // 5. Décompte des pages et mise en place de l'observateur de défilement
       this.configurerPages(container);
     } catch (err: unknown) {
       if (this.controleurRequete?.signal.aborted) {
@@ -156,16 +172,48 @@ export class DocxViewer implements AfterViewInit, OnDestroy {
     }
   }
 
+  /** Les pages produites par docx-preview, dans l'ordre du document. */
+  private pagesRendues(container: HTMLElement): HTMLElement[] {
+    return Array.from(
+      container.querySelectorAll<HTMLElement>(
+        '.nl-docx-wrapper > section, .docx-wrapper > section, section.nl-docx, section.docx',
+      ),
+    );
+  }
+
+  /**
+   * Ramène les pages à la largeur du conteneur, maintenant et à chaque
+   * changement de largeur (rotation, fenêtre redimensionnée).
+   *
+   * Le premier calcul a souvent lieu alors que le conteneur est encore masqué
+   * (`display: none` tant que `chargement()` n'est pas répercuté dans la vue) :
+   * sa largeur vaut 0, l'échelle reste à 1. C'est l'observateur qui fait alors
+   * le vrai calcul, dès que le conteneur prend sa taille, avant l'affichage.
+   */
+  private configurerEchelle(container: HTMLElement): void {
+    const ajuster = (): void => {
+      const largeur = container.clientWidth;
+      if (largeur === this.largeurAjustee) return;
+      const enveloppe = container.querySelector<HTMLElement>('.nl-docx-wrapper, .docx-wrapper');
+      if (!enveloppe) return;
+      ajusterPagesALaLargeur(enveloppe, this.pagesRendues(container));
+      // Un conteneur masqué n'a pas de largeur : il faudra recalculer à son affichage.
+      this.largeurAjustee = largeur > 0 ? largeur : -1;
+    };
+
+    ajuster();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observateurLargeur = new ResizeObserver(() => ajuster());
+      this.observateurLargeur.observe(container);
+    }
+  }
+
   /**
    * Analyse les sections créées par docx-preview pour déterminer le nombre de pages
    * et suivre le défilement de l'utilisateur.
    */
   private configurerPages(container: HTMLElement): void {
-    const sections = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        '.nl-docx-wrapper > section, .docx-wrapper > section, section.nl-docx, section.docx',
-      ),
-    );
+    const sections = this.pagesRendues(container);
 
     const nombrePages = sections.length > 0 ? sections.length : 1;
     this.totalCount.emit(nombrePages);

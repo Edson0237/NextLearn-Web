@@ -56,58 +56,46 @@
     overflow-y: auto;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    // Largeur stable que la barre verticale soit là ou non : l'échelle des pages
+    // en dépend, et ne doit pas osciller à l'apparition de la barre.
+    scrollbar-gutter: stable;
 
     &--masque {
       display: none;
     }
+  }
+}
 
-    // Personnalisation et intégration du rendu docx-preview
-    :deep(.docx-wrapper),
-    :deep(.nl-docx-wrapper) {
-      background: transparent !important;
-      padding: var(--space-md) !important;
-      display: flex !important;
-      flex-direction: column !important;
-      align-items: center !important;
-      box-sizing: border-box !important;
-      min-width: 100% !important;
+// Les pages produites par docx-preview naissent hors du gabarit : elles ne
+// portent pas l'attribut d'encapsulation du composant. Il faut donc
+// `::ng-deep`, borné à `:host` pour ne pas fuir dans le reste de l'application.
+// (`:deep()` est une syntaxe Vue : Angular la laisse telle quelle, le
+// navigateur rejette le sélecteur et toutes ses règles avec lui.)
+//
+// La largeur des pages n'est pas touchée ici : elle est réduite par
+// `ajustement-echelle.ts`, qui conserve la mise en page du document.
+// Spécificité : `[_nghost-…] .nl-docx-wrapper` l'emporte sur les styles par
+// défaut de docx-preview (`.nl-docx-wrapper`), sans `!important`.
+:host ::ng-deep .nl-docx-wrapper {
+  background: transparent;
+  padding: var(--space-md);
+  // Des pages ajustées tiennent dans la largeur. Si une page dépasse malgré
+  // tout (navigateur sans `zoom`), `safe` la cale à gauche au lieu de couper
+  // son bord gauche hors de portée du défilement.
+  align-items: center;
+  align-items: safe center;
+  // L'écart entre pages vit sur l'enveloppe, pas en marge des pages : une
+  // marge serait elle aussi réduite par le `zoom` de la page.
+  gap: var(--space-md);
 
-      @media (max-width: 640px) {
-        padding: var(--space-xs) !important;
-      }
+  @media (max-width: 640px) {
+    padding: var(--space-sm) var(--space-xs);
+    gap: var(--space-sm);
+  }
 
-      > section.docx,
-      > section.nl-docx {
-        background: #ffffff !important;
-        color: #0f172a !important;
-        box-shadow: var(--shadow-md) !important;
-        margin-bottom: var(--space-md) !important;
-        box-sizing: border-box !important;
-
-        @media (max-width: 640px) {
-          margin-bottom: var(--space-sm) !important;
-          width: 100% !important;
-          min-width: 0 !important;
-          max-width: 100% !important;
-          padding: 16px !important;
-        }
-
-        // Tables et grilles responsives
-        table {
-          max-width: 100% !important;
-          overflow-x: auto !important;
-          display: block !important;
-          word-break: normal !important;
-        }
-
-        // Images et graphiques responsifs
-        img,
-        svg {
-          max-width: 100% !important;
-          height: auto !important;
-        }
-      }
-    }
+  > section.nl-docx {
+    margin-bottom: 0;
+    box-shadow: var(--shadow-md);
   }
 }
 
